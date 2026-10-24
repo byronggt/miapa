@@ -77,5 +77,3 @@ tablaT
 if(!require(AgroR)){install.packages("AgroR")} 
 win.graph(11,11)
 with(nem,DIC(trat,pot_lar1,mcomp = "sk")) # Scott-Knott
-
---------------
