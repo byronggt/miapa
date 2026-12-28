@@ -64,7 +64,7 @@ cor.test(df$ce,df$Ca, method = "pearson")
 # matriz de correlación
 mcor<-cor(df); mcor
 
-p.mat <- cor_pmat(mcor); p.mat # Calcular los valores de p
+p.mat <- cor_pmat(df); p.mat # Calcular los valores de p (a partir de los datos originales)
 
 ggcorrplot(mcor, hc.order = TRUE,
            type = "lower", p.mat = p.mat)
@@ -89,7 +89,7 @@ round(cor(df),3)
 # En R, la función cov2cor() permite convertir una matriz de covarianzas en una matriz
 # de correlaciones. A modo de ilustración, considere lo siguiente:
 
-round(cov2cor(m),3)
+round(cov2cor(cov(df)),3) # Sin redondear antes, para no perder precisión
 
 # Por otra parte, si apenas conocemos la matriz de correlación, no es posible retornar a la
 # matriz de covarianzas, a menos que tengamos la información de las varianzas o desviaciones estándar

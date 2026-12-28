@@ -1,0 +1,405 @@
+---
+title: "Análisis de correlación con R"
+subtitle: "Guía paso a paso con datos de salinidad"
+author: "Dr. Byron González · [byrong.cc](http://byrong.cc)"
+date: "2026"
+lang: es
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+    number_sections: true
+    theme: flatly
+    highlight: tango
+    code_download: true
+---
+
+```{r configuracion, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.align = "center", fig.width = 8, fig.height = 7)
+options(width = 90)
+```
+
+# Introducción
+
+El **análisis de correlación** mide la intensidad y la dirección de la asociación entre dos variables cuantitativas. En esta guía se estudian las relaciones entre ocho variables relacionadas con la salinidad, medidas en 69 observaciones.
+
+El **coeficiente de correlación de Pearson** ($r$) mide la asociación *lineal*:
+
+$$r = \frac{\sum (x_i - \bar{x})(y_i - \bar{y})}{\sqrt{\sum (x_i - \bar{x})^2 \sum (y_i - \bar{y})^2}}$$
+
+| Valor de $r$ | Interpretación |
+|:---|:---|
+| $r > 0$ | Relación directa: al aumentar una variable, la otra tiende a aumentar |
+| $r < 0$ | Relación inversa: al aumentar una variable, la otra tiende a disminuir |
+| $r \approx 0$ | No hay relación lineal (puede existir una relación de otro tipo) |
+| $\lvert r \rvert < 0.3$ | Asociación débil |
+| $0.3 \le \lvert r \rvert < 0.7$ | Asociación moderada |
+| $\lvert r \rvert \ge 0.7$ | Asociación fuerte |
+
+Los límites entre débil, moderada y fuerte son orientativos y dependen del campo de estudio.
+
+::: {.alert .alert-info}
+**Recuerde:** correlación no implica causalidad. Dos variables pueden estar asociadas porque ambas dependen de una tercera, o porque una forma parte de la otra.
+:::
+
+# Preparación
+
+## Bibliotecas necesarias
+
+El siguiente bloque revisa cada paquete: si no está instalado, lo instala; después lo carga en memoria.
+
+```{r bibliotecas}
+paquetes <- c("corrplot", "PerformanceAnalytics", "ggcorrplot", "psych",
+              "GGally", "ggplot2", "Hmisc", "plotrix", "ellipse",
+              "RcmdrMisc", "readxl", "here")
+
+for (p in paquetes) {
+  if (!require(p, character.only = TRUE)) {
+    install.packages(p)
+    library(p, character.only = TRUE)
+  }
+}
+```
+
+| Paquete | Para qué se usa en esta guía |
+|:---|:---|
+| `readxl` | Leer archivos de Excel |
+| `here` | Construir rutas relativas a la carpeta del proyecto |
+| `RcmdrMisc` | `rcorr.adjust()`: correlaciones con valores p ajustados |
+| `corrplot` | Gráficos de la matriz de correlación |
+| `PerformanceAnalytics` | `chart.Correlation()`: dispersión, histogramas y $r$ |
+| `ggplot2` | Diagramas de dispersión y elipses |
+| `ggcorrplot` | Mapas de calor y `cor_pmat()` para valores p |
+| `psych` | `pairs.panels()` |
+| `GGally` | `ggpairs()` |
+| `Hmisc` | `rcorr()`: matriz de correlaciones y de valores p |
+
+`plotrix` y `ellipse` son paquetes gráficos complementarios que el script original también carga.
+
+## Organización de los datos
+
+Se utilizan dos archivos de Excel con las mismas mediciones, pero con distintos nombres de columna:
+
+* [`salinidad.xlsx`](https://github.com/byronggt/miapa/blob/main/data/salinidad.xlsx): nombres químicos (`pH`, `CE`, `Ca2+`, `Mg2+`, `Na+`, `K+`, `SO4 2-`, `STD`).
+* [`salinidad1.xlsx`](https://github.com/byronggt/miapa/blob/main/data/salinidad1.xlsx): nombres simplificados (`ph`, `ce`, `Ca`, `Mg`, `Na`, `K`, `SO4`, `STD`), más fáciles de escribir en el código.
+
+Las variables son: pH, conductividad eléctrica (CE), calcio, magnesio, sodio, potasio, sulfatos y sólidos totales disueltos (STD).
+
+Para reproducir el análisis, guarde los archivos en una subcarpeta llamada `data` dentro de su proyecto.
+
+# Exploración inicial de los datos
+
+## Lectura de la tabla de datos
+
+`here()` arma la ruta a partir de la carpeta del proyecto, y `read_excel()` importa la primera hoja del archivo.
+
+```{r lectura-salinidad}
+ruta <- here("data", "salinidad.xlsx")
+salinidad <- read_excel(ruta)
+```
+
+## Primeras y últimas filas
+
+Sirven para comprobar que la importación fue correcta: nombres de las columnas, tipos de datos y valores.
+
+```{r primeras-filas}
+head(salinidad)
+tail(salinidad)
+```
+
+## Resumen descriptivo
+
+```{r resumen}
+dim(salinidad)
+summary(salinidad)
+```
+
+No hay datos faltantes. Varias variables tienen máximos muy alejados de la mediana (por ejemplo, `Na+`), lo que indica asimetría y posibles valores atípicos que conviene tener presentes al interpretar $r$.
+
+## Gráfico de dispersión múltiple
+
+`plot()` aplicado a una tabla genera un diagrama de dispersión para cada par de variables. Es el primer paso para detectar relaciones lineales, curvas o puntos atípicos.
+
+```{r dispersion-multiple, fig.width=9, fig.height=9}
+plot(salinidad)
+```
+
+::: {.alert .alert-info}
+En una sesión interactiva de Windows puede ejecutar `windows(10, 10)` antes de un gráfico para abrirlo en una ventana aparte. No se usa en este documento porque los gráficos se insertan directamente en la página.
+:::
+
+# Matriz de correlación y significancia
+
+## Matriz de correlación
+
+`cor()` calcula $r$ para todos los pares. El argumento `use = "complete"` utiliza solo las filas sin datos faltantes.
+
+```{r matriz-cor}
+variables <- c("pH", "CE", "Ca2+", "Mg2+", "Na+", "K+", "SO4 2-", "STD")
+round(cor(salinidad[, variables], use = "complete"), 3)
+```
+
+**Cómo leerla:** la diagonal siempre vale 1 (cada variable consigo misma) y la matriz es simétrica.
+
+## Correlaciones con valores p ajustados
+
+Para cada par se contrasta:
+
+$$H_0: \rho = 0 \qquad \text{vs.} \qquad H_1: \rho \neq 0$$
+
+Si el valor p es menor que 0.05, se rechaza $H_0$. Con 8 variables se realizan 28 pruebas, por lo que aumenta la probabilidad de declarar significativa alguna relación por azar. `rcorr.adjust()` presenta los valores p sin ajustar y los **ajustados por el método de Holm**.
+
+```{r rcorr-ajustado}
+rcorr.adjust(salinidad[, variables], type = "pearson", use = "complete")
+```
+
+**Interpretación:**
+
+* La correlación más alta es entre `CE` y `STD` ($r = 0.999$): ambas expresan prácticamente la misma información.
+* `CE` se asocia fuertemente con `SO4 2-` ($r = 0.906$) y con `Mg2+` ($r = 0.898$).
+* `Ca2+` no muestra relación lineal significativa con `Na+` ni con `K+`.
+* El `pH` se correlaciona de forma negativa con todas las demás variables, con intensidad débil a moderada.
+* El par `pH`–`Ca2+` es significativo sin ajuste ($p = 0.019$), pero no después del ajuste de Holm ($p = 0.056$).
+
+# Visualización de la matriz de correlación
+
+En `corrplot()`, el color indica el signo (azul: positivo; rojo: negativo) y la intensidad del color indica la magnitud de $r$.
+
+## Círculos
+
+El área de cada círculo es proporcional a $\lvert r \rvert$.
+
+```{r corrplot-circulo}
+corrplot(cor(salinidad), method = "circle")
+```
+
+## Elipses
+
+Cuanto más estrecha es la elipse, más fuerte es la relación lineal. Su inclinación indica el signo.
+
+```{r corrplot-elipse}
+corrplot(cor(salinidad), method = "ellipse")
+```
+
+## Valores numéricos
+
+```{r corrplot-numero}
+corrplot(cor(salinidad), method = "number")
+```
+
+## Triángulo superior e inferior
+
+Como la matriz es simétrica, basta con mostrar una de sus mitades.
+
+```{r corrplot-superior}
+corrplot(cor(salinidad), type = "upper")
+```
+
+```{r corrplot-inferior}
+corrplot(cor(salinidad), type = "lower")
+```
+
+## Dispersión, histogramas y significancia
+
+`chart.Correlation()` reúne en un solo gráfico:
+
+* **Diagonal:** histograma y densidad de cada variable.
+* **Debajo de la diagonal:** diagramas de dispersión con una curva suavizada.
+* **Encima de la diagonal:** coeficiente $r$ y su significancia (`***` p < 0.001, `**` p < 0.01, `*` p < 0.05, `.` p < 0.1).
+
+```{r chart-correlation, fig.width=10, fig.height=10}
+chart.Correlation(salinidad, histogram = TRUE, pch = 15)
+```
+
+## Mapas de calor con ggcorrplot
+
+Primero se guarda la matriz de correlación en el objeto `sal`. Con `lab = TRUE` se escriben los coeficientes dentro de las celdas.
+
+Observe que, por defecto, `ggcorrplot()` usa los colores al revés que `corrplot()`: **rojo** para las correlaciones positivas y **azul** para las negativas.
+
+```{r ggcorrplot-completo}
+sal <- cor(salinidad)
+ggcorrplot(sal)
+```
+
+```{r ggcorrplot-inferior}
+ggcorrplot(sal, type = "lower", lab = TRUE)
+```
+
+## Paneles de pares con psych
+
+`pairs.panels()` muestra histogramas en la diagonal, dispersión con elipses debajo y los coeficientes $r$ encima.
+
+```{r pairs-panels, fig.width=10, fig.height=10}
+pairs.panels(salinidad)
+```
+
+## Matriz de gráficos con GGally
+
+`ggpairs()` produce una versión basada en `ggplot2`: dispersión, curvas de densidad y coeficientes con asteriscos de significancia.
+
+```{r ggpairs, fig.width=11, fig.height=11}
+ggpairs(salinidad)
+```
+
+# Relaciones entre pares de variables
+
+## Lectura de `salinidad1.xlsx`
+
+```{r lectura-salinidad1}
+df <- read_excel(here("data", "salinidad1.xlsx"))
+df
+```
+
+El script original usa `attach(df)`. Aquí se omite porque no es necesario (se usa `df$variable` o el argumento `data =`) y puede causar confusiones entre objetos con el mismo nombre.
+
+## Diagramas de dispersión con elipses
+
+`stat_ellipse(type = "norm")` dibuja una elipse de confianza del 95 %, suponiendo una distribución normal multivariante. Una elipse alargada indica una relación más fuerte, y los puntos fuera de ella son observaciones poco usuales.
+
+```{r elipse-ca-mg, fig.height=5}
+ggplot(df, aes(x = Ca, y = Mg)) +
+  geom_point() +
+  stat_ellipse(type = "norm", linetype = 2)
+```
+
+```{r elipse-ce-ca, fig.height=5}
+ggplot(df, aes(x = ce, y = Ca)) +
+  geom_point() +
+  stat_ellipse(type = "norm", linetype = 3)
+```
+
+El argumento `linetype` solo cambia el estilo de la línea (2: discontinua; 3: punteada).
+
+## Prueba de correlación con `cor.test()`
+
+`cor.test()` devuelve el coeficiente, el estadístico $t$ con $n - 2$ grados de libertad, el valor p y el intervalo de confianza del 95 %:
+
+$$t = r\sqrt{\frac{n-2}{1-r^2}}$$
+
+```{r cor-test-ca-mg}
+cor.test(df$Ca, df$Mg, method = "pearson")
+```
+
+**Ca y Mg:** correlación positiva moderada ($r = 0.533$; IC 95 %: 0.339 a 0.683) y significativa ($p < 0.001$).
+
+```{r cor-test-ce-ca}
+cor.test(df$ce, df$Ca, method = "pearson")
+```
+
+**CE y Ca:** correlación positiva fuerte ($r = 0.747$; IC 95 %: 0.620 a 0.836) y significativa ($p < 0.001$). El coeficiente de determinación $r^2 \approx 0.56$ indica que ambas variables comparten cerca del 56 % de su variabilidad.
+
+# Matriz de correlación con valores p
+
+## Matriz de correlación
+
+El punto y coma permite calcular el objeto y mostrarlo en la misma línea.
+
+```{r mcor}
+mcor <- cor(df); round(mcor, 3)
+```
+
+## Cálculo de los valores p
+
+```{r p-mat}
+p.mat <- cor_pmat(df); signif(p.mat, 2)
+```
+
+::: {.alert .alert-warning}
+**Importante:** `cor_pmat()` debe recibir los **datos originales** (`df`), no la matriz de correlación (`mcor`). Si se le entrega `mcor`, calcula la correlación entre las columnas de esa matriz, con solo 8 "observaciones", y los valores p resultan incorrectos.
+:::
+
+Estos valores p no están ajustados por comparaciones múltiples.
+
+## Gráfico ordenado por similitud
+
+`hc.order = TRUE` reordena las variables mediante agrupamiento jerárquico, de modo que las variables con patrones parecidos quedan juntas. Las celdas marcadas con una **X** no son significativas ($p > 0.05$).
+
+```{r ggcorrplot-pvalor}
+ggcorrplot(mcor, hc.order = TRUE, type = "lower", p.mat = p.mat)
+```
+
+## Ocultar las correlaciones no significativas
+
+Con `insig = "blank"` las celdas no significativas quedan en blanco.
+
+```{r ggcorrplot-blanco}
+ggcorrplot(mcor, p.mat = p.mat, hc.order = TRUE,
+           type = "lower", insig = "blank")
+```
+
+Solo quedan en blanco los pares `Ca`–`Na` y `Ca`–`K`.
+
+# Covarianza y correlación
+
+## Matriz de varianzas y covarianzas
+
+En la diagonal principal se ubican las **varianzas** y fuera de ella las **covarianzas** entre pares de variables.
+
+```{r covarianzas}
+m <- round(cov(df), 2); m
+```
+
+El signo de la covarianza indica la dirección de la relación, pero su magnitud **depende de las unidades de medida**, por lo que es difícil saber si un valor es alto o bajo. Por ejemplo, `ph`–`ce` tiene una covarianza de −175.98 y `Na`–`K` de 0.55; sin embargo, la relación lineal más fuerte es la de `Na`–`K`.
+
+## Matriz de correlaciones
+
+La correlación es una covarianza estandarizada: no tiene unidades y siempre está entre −1 y 1.
+
+$$r_{xy} = \frac{s_{xy}}{s_x \, s_y}$$
+
+```{r correlaciones}
+round(cor(df), 3)
+```
+
+## Conversión con `cov2cor()`
+
+`cov2cor()` convierte una matriz de covarianzas en una matriz de correlaciones.
+
+```{r cov2cor}
+round(cov2cor(cov(df)), 3)
+```
+
+El resultado es idéntico al de `cor(df)`.
+
+::: {.alert .alert-warning}
+No redondee antes de calcular. Si se usa `cov2cor(m)`, con `m` redondeada a dos decimales, algunas correlaciones cambian porque las varianzas pequeñas (como las de `K` y `ph`) pierden precisión.
+:::
+
+El camino inverso no es posible solo con la matriz de correlación: para recuperar las covarianzas se necesitan además las varianzas o las desviaciones estándar.
+
+# Valores p para todos los pares
+
+`rcorr()` de `Hmisc` entrega tres resultados: la matriz de correlaciones, el número de observaciones y la matriz de valores p (sin ajustar). Requiere una matriz numérica, de ahí `as.matrix()`.
+
+```{r rcorr}
+rcorr(as.matrix(df))
+```
+
+En la salida, un valor p igual a `0.0000` significa que es menor que 0.0001, no que sea exactamente cero.
+
+# Conclusiones y precauciones
+
+**Principales hallazgos**
+
+1. La conductividad eléctrica y los sólidos totales disueltos son casi equivalentes ($r = 0.999$).
+2. La salinidad, medida con la CE, se asocia sobre todo con los sulfatos ($r = 0.906$) y el magnesio ($r = 0.898$), y en menor grado con el calcio, el potasio y el sodio.
+3. El pH tiene una relación inversa, débil a moderada, con las demás variables.
+4. El calcio no presenta relación lineal significativa con el sodio ni con el potasio.
+
+**Precauciones**
+
+* Pearson mide solo relaciones lineales y es sensible a valores atípicos. Revise siempre los gráficos de dispersión.
+* La inferencia de Pearson supone normalidad bivariada. Si las variables son muy asimétricas, contraste los resultados con la correlación de Spearman, usando `method = "spearman"` en `cor()` o `cor.test()`.
+* Si dos variables explicativas están muy correlacionadas, como `CE` y `STD`, incluir ambas en un modelo de regresión produce **multicolinealidad**.
+
+# Información de la sesión {-}
+
+Versiones de R y de los paquetes utilizados para generar este documento.
+
+```{r sesion}
+sessionInfo()
+```

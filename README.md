@@ -20,7 +20,7 @@ Los temas están organizados en carpetas según el método o diseño:
 | Supuestos del ANDEVA | Diagnóstico de residuos en un diseño completamente al azar (DCA) y ejemplo de transformación Box-Cox. Ejemplo: `supuestos del andeva/Andeva_DCA_lec3.R`. |
 | Contrastes ortogonales | Comparaciones planificadas entre grupos de tratamientos. Ejemplo: `contrastes ortogonales/contrastes nematicidas.R`. |
 | Regresión y polinomios | Regresión múltiple, selección de modelos y respuestas a dosis; se revisan ajuste, residuos y colinealidad. Consulte `análisis de regresión/fitness_reg_mult.R`, `análisis de regresión/polinomial 2 - madera y tensión/madera y tensión.R` y `polinomios ortogonales/eucalipto_polinom.R`. |
-| Correlación | Matrices, pruebas y visualizaciones de asociación entre variables. Ejemplo: `análisis de correlación/correlation.salinidad.r.R`. |
+| Correlación | Matrices, pruebas y visualizaciones de asociación entre variables. Ejemplo: `análisis de correlación/correlation.salinidad.r.R`. [Guía paso a paso](https://byronggt.github.io/miapa/correl_salinidad.html) (fuente: `correl_salinidad.Rmd`). |
 | Pruebas no paramétricas | Ejemplos de Kruskal-Wallis, Friedman y Mann-Whitney, con algunas comparaciones posteriores. Consulte la carpeta `pruebas no paramétricas`. |
 | Aleatorización | Herramientas interactivas de `FielDHub` para generar arreglos de parcelas subdivididas y franjas divididas. Consulte `arreglo en parcelas subdivididas/aleatorizacion_split_split_plot_maiz.R` y `arreglo en franjas divididas/aleatorizacion_strip_split_plot.R`. |
 
