@@ -1,0 +1,223 @@
+---
+title: "Análisis de varianza en parcelas divididas con R"
+subtitle: "Guía paso a paso con datos de rendimiento de soya"
+author: "Dr. Byron González · [byrong.cc](http://byrong.cc)"
+lang: es
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    number_sections: true
+    theme: readable
+    highlight: tango
+    self_contained: true
+    mathjax: null
+---
+
+```{r configuracion, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE,
+                      fig.width = 8, fig.height = 5, dpi = 100)
+```
+
+[Descargar R Markdown](pardiv_soya.Rmd) |
+[Descargar datos de Excel](data/soya_pardiv.xlsx)
+
+# Introducción
+
+Esta guía analiza un experimento de soya con un **arreglo en parcelas divididas** en un diseño de **bloques completos al azar**. El objetivo es estudiar el rendimiento en función de la distancia entre surcos y la distancia entre semillas.
+
+Siguiendo el script original, se considera que `esurcos` es el factor aplicado a las parcelas principales y `dsem` el factor aplicado a las subparcelas. Es importante confirmar esta asignación con la aleatorización realizada en campo: invertir los factores cambiaría las pruebas estadísticas.
+
+El archivo contiene cuatro bloques, seis niveles de distancia entre surcos y cuatro niveles de distancia entre semillas, para un total de 96 observaciones. Las unidades de medida no se especifican en el archivo; deben incorporarse desde el registro del experimento.
+
+| Variable | Función en el análisis |
+|---|---|
+| `bloque` | Bloque completo |
+| `esurcos` | Factor de parcela principal: distancia entre surcos |
+| `dsem` | Factor de subparcela: distancia entre semillas |
+| `rend` | Variable de respuesta: rendimiento |
+
+Una parcela principal corresponde a una combinación de bloque y distancia entre surcos. Cada una contiene las cuatro subparcelas de distancia entre semillas. Por eso se necesitan **dos errores experimentales**: uno para comparar las parcelas principales y otro para las subparcelas.
+
+# Preparación
+
+## Bibliotecas necesarias
+
+Se utilizan `readxl` para importar Excel y `ScottKnott` para la comparación de medias. El resto del análisis usa funciones incluidas en R. Para generar el documento también se necesitan `rmarkdown`, `knitr` y Pandoc (incluido en RStudio).
+
+Si falta algún paquete, instálelo una sola vez desde la consola:
+
+```{r instalacion, eval=FALSE}
+install.packages(c("readxl", "ScottKnott", "rmarkdown", "knitr"))
+```
+
+```{r bibliotecas}
+library(readxl)
+library(ScottKnott)
+```
+
+## Organización y lectura de los datos
+
+Guarde `soya_pardiv.xlsx` en una subcarpeta llamada `data` junto a este archivo R Markdown y ejecute la guía desde la carpeta que lo contiene.
+
+```{r lectura}
+soya <- read_excel("data/soya_pardiv.xlsx")
+head(soya)
+```
+
+# Exploración y comprobación del diseño
+
+## Variables y valores faltantes
+
+Los factores se convierten explícitamente a variables categóricas para que R no interprete sus códigos numéricos como covariables. Antes de analizar, se comprueban las columnas necesarias y que no existan datos faltantes.
+
+```{r comprobacion}
+variables <- c("bloque", "esurcos", "dsem", "rend")
+stopifnot(all(variables %in% names(soya)))
+colSums(is.na(soya[variables]))
+stopifnot(!anyNA(soya[variables]), is.numeric(soya$rend))
+
+soya[c("bloque", "esurcos", "dsem")] <-
+  lapply(soya[c("bloque", "esurcos", "dsem")], factor)
+str(soya)
+summary(soya)
+```
+
+## Balance y estructura experimental
+
+Cada combinación de bloque, distancia entre surcos y distancia entre semillas debe aparecer una sola vez. La siguiente tabla permite identificar parcelas faltantes o duplicadas; el análisis de esta guía supone el diseño completo y balanceado.
+
+```{r balance}
+frecuencias <- xtabs(~ bloque + esurcos + dsem, data = soya)
+frecuencias
+stopifnot(all(frecuencias == 1),
+          nlevels(soya$bloque) > 1,
+          nlevels(soya$esurcos) > 1,
+          nlevels(soya$dsem) > 1)
+```
+
+El balance de la tabla no demuestra por sí solo que la aleatorización se haya realizado correctamente; también se debe verificar el plano de campo.
+
+## Medias y gráfico de interacción
+
+Primero se examinan las medias de cada combinación. En el gráfico, las líneas representan los niveles de distancia entre semillas.
+
+```{r medias-interaccion}
+aggregate(rend ~ esurcos + dsem, data = soya, FUN = mean)
+
+with(soya, interaction.plot(
+  x.factor = esurcos, trace.factor = dsem, response = rend,
+  fun = mean, type = "b", pch = seq_along(levels(dsem)),
+  xlab = "Distancia entre surcos", ylab = "Rendimiento medio",
+  trace.label = "Distancia entre semillas"
+))
+```
+
+Líneas no paralelas pueden sugerir interacción, pero el gráfico por sí solo no constituye una prueba estadística.
+
+# Análisis de varianza
+
+## Modelo y fuentes de variación
+
+El modelo incluye bloque, distancia entre surcos, distancia entre semillas y su interacción. La variación entre parcelas principales dentro de cada bloque se representa mediante `bloque:esurcos`.
+
+| Fuente | Comparación F | Grados de libertad |
+|---|---|---:|
+| Distancia entre surcos | CM de `esurcos` / CM del error de parcela principal | 5 y 15 |
+| Distancia entre semillas | CM de `dsem` / CM del error de subparcela | 3 y 54 |
+| Interacción | CM de `esurcos:dsem` / CM del error de subparcela | 15 y 54 |
+
+Los grados de libertad corresponden a este archivo completo: cuatro bloques, seis niveles de `esurcos` y cuatro de `dsem`. Los errores tienen, respectivamente, 15 y 54 grados de libertad.
+
+## Ajuste del modelo con dos estratos de error
+
+`Error(bloque/esurcos)` separa la variación de las parcelas principales de la variación entre subparcelas. El resultado `Error: bloque:esurcos` contiene la prueba de `esurcos`; `Error: Within` contiene las pruebas de `dsem` y de la interacción.
+
+```{r anova}
+modelo_pd <- aov(
+  rend ~ bloque + esurcos * dsem + Error(bloque / esurcos),
+  data = soya
+)
+summary(modelo_pd)
+```
+
+No se debe tomar la prueba F de `esurcos` de una tabla ANOVA ordinaria con un único error residual: esa tabla usaría el denominador equivocado para el factor de parcela principal. El estrato de bloques no presenta aquí una prueba F; el interés principal está en los tratamientos.
+
+## Interpretación de los resultados
+
+Con estos datos y un nivel de significancia de 0.05, la interacción no es significativa (p = 0.9707). Por lo tanto, no hay evidencia suficiente de que el efecto de un factor dependa del nivel del otro, y se pueden interpretar los efectos principales con cautela. La ausencia de significancia no demuestra que la interacción sea exactamente cero.
+
+La distancia entre surcos presenta diferencias (p ≈ 0.0000113) y la distancia entre semillas también (p = 0.0177). Estas conclusiones dependen de la validez del diseño y de los supuestos, que se revisan a continuación. Si la interacción fuera significativa, se deberían estudiar los efectos simples de cada factor dentro de los niveles del otro, respetando los dos estratos de error, en lugar de interpretar las medias marginales aisladamente.
+
+# Verificación de supuestos
+
+## Residuos de parcela principal y subparcela
+
+Se revisan por separado ambos niveles de variación. Para la parcela principal se ajusta un modelo a las medias de sus cuatro subparcelas; sus residuos describen la variación entre parcelas principales dentro de bloques y tratamientos. Para la subparcela se ajusta el modelo completo con `bloque:esurcos`; sus residuos corresponden al error de subparcela.
+
+El segundo ajuste se usa para los diagnósticos y la comparación de medias, **no** para leer la prueba F ordinaria de `esurcos`.
+
+```{r modelos-diagnostico}
+medias_parcela <- aggregate(rend ~ bloque + esurcos, data = soya, FUN = mean)
+modelo_parcela <- lm(rend ~ bloque + esurcos, data = medias_parcela)
+modelo_completo <- aov(
+  rend ~ bloque + esurcos * dsem + bloque:esurcos,
+  data = soya
+)
+```
+
+## Gráficos de diagnóstico
+
+En cada nivel se examinan residuos frente a valores ajustados y un gráfico normal Q-Q. Busque patrones sistemáticos, cambios fuertes de dispersión y desviaciones importantes de la línea. La independencia depende principalmente de la aleatorización y de las condiciones de campo; no se puede garantizar con estos gráficos.
+
+```{r diagnosticos, fig.width=9, fig.height=7}
+par(mfrow = c(2, 2))
+plot(fitted(modelo_parcela), residuals(modelo_parcela),
+     xlab = "Ajustados: parcela principal", ylab = "Residuos")
+abline(h = 0, lty = 2)
+qqnorm(residuals(modelo_parcela), main = "Q-Q: parcela principal")
+qqline(residuals(modelo_parcela))
+plot(fitted(modelo_completo), residuals(modelo_completo),
+     xlab = "Ajustados: subparcela", ylab = "Residuos")
+abline(h = 0, lty = 2)
+qqnorm(residuals(modelo_completo), main = "Q-Q: subparcela")
+qqline(residuals(modelo_completo))
+par(mfrow = c(1, 1))
+```
+
+## Comprobación orientativa de normalidad
+
+La prueba de Shapiro-Wilk complementa los gráficos, pero sus valores p no prueban que los supuestos se cumplan y los residuos ajustados no son observaciones independientes. Deben interpretarse como orientación, no como criterio automático.
+
+```{r normalidad}
+shapiro.test(residuals(modelo_parcela))
+shapiro.test(residuals(modelo_completo))
+```
+
+En estos datos, la prueba del nivel de subparcela indica una desviación de normalidad (p ≈ 0.00000139). Conviene revisar los gráficos y los datos originales, considerar la variación entre tratamientos y consultar alternativas apropiadas al diseño antes de dar por definitivas las conclusiones. No se deben eliminar observaciones únicamente por resultar atípicas.
+
+# Comparación de medias
+
+Como en este ejemplo la interacción no es significativa y ambos efectos principales son significativos, se presenta la agrupación de Scott-Knott al 5 %. Para `esurcos` se especifica explícitamente el error `bloque:esurcos`; para `dsem` se usa el error residual de subparcela.
+
+```{r scott-knott}
+sk_surcos <- SK(modelo_completo, which = "esurcos",
+                error = "bloque:esurcos", sig.level = 0.05)
+summary(sk_surcos)
+
+sk_semillas <- SK(modelo_completo, which = "dsem", sig.level = 0.05)
+summary(sk_semillas)
+```
+
+Las letras o columnas de grupo resumen los conjuntos identificados por Scott-Knott; deben leerse junto con las medias y no como una medida de importancia agronómica. En esta muestra, 50 y 40 presentan las mayores medias de `esurcos`, mientras que el nivel 1 presenta la mayor media de `dsem`. Estas son medias marginales, no una recomendación de manejo; deben considerarse las unidades reales, el contexto y los diagnósticos.
+
+# Generar y publicar el HTML
+
+En RStudio, abra este archivo y pulse **Knit**, o ejecute desde la carpeta que contiene el R Markdown y la subcarpeta `data`:
+
+```{r generar-html, eval=FALSE}
+rmarkdown::render("pardiv_soya.Rmd", encoding = "UTF-8")
+```
+
+Se genera `pardiv_soya.html` con tabla de contenido y gráficos integrados. Para GitHub Pages, suba el HTML y este archivo R Markdown a la carpeta publicada, y el Excel a su subcarpeta `data`. Los enlaces de descarga son relativos; el análisis se ejecuta al generar el HTML, no al abrir la página.
