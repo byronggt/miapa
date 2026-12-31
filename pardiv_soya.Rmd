@@ -212,12 +212,3 @@ summary(sk_semillas)
 
 Las letras o columnas de grupo resumen los conjuntos identificados por Scott-Knott; deben leerse junto con las medias y no como una medida de importancia agronómica. En esta muestra, 50 y 40 presentan las mayores medias de `esurcos`, mientras que el nivel 1 presenta la mayor media de `dsem`. Estas son medias marginales, no una recomendación de manejo; deben considerarse las unidades reales, el contexto y los diagnósticos.
 
-# Generar y publicar el HTML {.unlisted .unnumbered}
-
-En RStudio, abra este archivo y pulse **Knit**, o ejecute desde la carpeta que contiene el R Markdown y la subcarpeta `data`:
-
-```{r generar-html, eval=FALSE}
-rmarkdown::render("pardiv_soya.Rmd", encoding = "UTF-8")
-```
-
-Se genera `pardiv_soya.html` con tabla de contenido y gráficos integrados. Para GitHub Pages, suba el HTML y este archivo R Markdown a la carpeta publicada, y el Excel a su subcarpeta `data`. Los enlaces de descarga son relativos; el análisis se ejecuta al generar el HTML, no al abrir la página.
