@@ -212,7 +212,7 @@ summary(sk_semillas)
 
 Las letras o columnas de grupo resumen los conjuntos identificados por Scott-Knott; deben leerse junto con las medias y no como una medida de importancia agronómica. En esta muestra, 50 y 40 presentan las mayores medias de `esurcos`, mientras que el nivel 1 presenta la mayor media de `dsem`. Estas son medias marginales, no una recomendación de manejo; deben considerarse las unidades reales, el contexto y los diagnósticos.
 
-# Generar y publicar el HTML
+# Generar y publicar el HTML {.unlisted .unnumbered}
 
 En RStudio, abra este archivo y pulse **Knit**, o ejecute desde la carpeta que contiene el R Markdown y la subcarpeta `data`:
 
